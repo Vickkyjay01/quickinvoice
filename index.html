@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QuickInvoice</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"DM Sans"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            surface: {
+              50: '#FAFAFA',
+              100: '#F4F4F5',
+              200: '#E4E4E7',
+              300: '#D4D4D8',
+            },
+            ink: {
+              900: '#18181B',
+              700: '#3F3F46',
+              500: '#71717A',
+              400: '#A1A1AA',
+              300: '#D4D4D8',
+            },
+            accent: {
+              DEFAULT: '#2563EB',
+              hover: '#1D4ED8',
+              light: '#EFF6FF',
+              soft: '#DBEAFE',
+            },
+            success: '#16A34A',
+            warning: '#F59E0B',
+            danger: '#DC2626',
+          }
+        }
+      }
+    }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    * { font-family: 'DM Sans', system-ui, sans-serif; }
+    body { background: #FAFAFA; }
+    .fade-in { animation: fadeIn 0.25s ease-out; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .slide-up { animation: slideUp 0.3s ease-out; }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: #2563EB;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+    .line-item-row:hover .remove-line-btn { opacity: 1; }
+    .remove-line-btn { opacity: 0; transition: opacity 0.15s; }
+    @media (max-width: 768px) { .remove-line-btn { opacity: 1; } }
+    .toast {
+      animation: toastIn 0.3s ease-out, toastOut 0.3s ease-in 2.7s forwards;
+    }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(-8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes toastOut {
+      from { opacity: 1; }
+      to { opacity: 0; }
+    }
+    .status-badge { font-size: 0.7rem; letter-spacing: 0.04em; }
+  </style>
+</head>
+<body class="min-h-screen text-ink-900">
+
+  <!-- Toast container -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2"></div>
+
+  <!-- App shell -->
+  <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
+
+    <!-- Header -->
+    <header class="flex items-center justify-between mb-8 sm:mb-10">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-accent flex items-center justify-center">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+          </svg>
+        </div>
+        <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-ink-900">QuickInvoice</h1>
+      </div>
+      <button id="btn-new-invoice" onclick="showView('editor')" class="inline-flex items-center gap-2 bg-accent hover:bg-accent-hover text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-colors shadow-sm shadow-accent/20">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+        </svg>
+        <span class="hidden sm:inline">New Invoice</span>
+        <span class="sm:hidden">New</span>
+      </button>
+    </header>
+
+    <!-- ==================== DASHBOARD VIEW ==================== -->
+    <div id="view-dashboard" class="fade-in">
+
+      <!-- Stats row -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-8">
+        <div class="bg-white rounded-2xl border border-surface-200 p-4">
+          <p class="text-xs font-medium text-ink-500 uppercase tracking-wider mb-1">Total</p>
+          <p id="stat-total" class="text-lg sm:text-xl font-bold text-ink-900">0</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-surface-200 p-4">
+          <p class="text-xs font-medium text-ink-500 uppercase tracking-wider mb-1">Revenue</p>
+          <p id="stat-revenue" class="text-lg sm:text-xl font-bold text-ink-900">$0</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-surface-200 p-4">
+          <p class="text-xs font-medium text-ink-500 uppercase tracking-wider mb-1">Paid</p>
+          <p id="stat-paid" class="text-lg sm:text-xl font-bold text-success">0</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-surface-200 p-4">
+          <p class="text-xs font-medium text-ink-500 uppercase tracking-wider mb-1">Pending</p>
+          <p id="stat-pending" class="text-lg sm:text-xl font-bold text-warning">0</p>
+        </div>
+      </div>
+
+      <!-- Invoice list -->
+      <div class="bg-white rounded-2xl border border-surface-200 overflow-hidden">
+        <div class="px-5 py-4 border-b border-surface-100 flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-ink-700">Invoices</h2>
+          <input id="search-invoices" type="text" placeholder="Search..." oninput="renderDashboard()" class="text-sm bg-surface-50 border border-surface-200 rounded-lg px-3 py-1.5 w-40 sm:w-52 placeholder:text-ink-400">
+        </div>
+        <div id="invoice-list" class="divide-y divide-surface-100">
+          <!-- Rendered by JS -->
+        </div>
+        <div id="empty-state" class="hidden py-16 text-center">
+          <div class="w-14 h-14 mx-auto mb-4 rounded-2xl bg-surface-100 flex items-center justify-center">
+            <svg class="w-7 h-7 text-ink-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
+            </svg>
+          </div>
+          <p class="text-sm font-medium text-ink-700 mb-1">No invoices yet</p>
+          <p class="text-xs text-ink-400 mb-4">Create your first invoice to get started</p>
+          <button onclick="showView('editor')" class="text-sm font-medium text-accent hover:text-accent-hover transition-colors">
+            + Create Invoice
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== EDITOR VIEW ==================== -->
+    <div id="view-editor" class="hidden slide-up">
+
+      <!-- Back button -->
+      <button onclick="confirmBack()" class="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900 mb-6 transition-colors">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+        </svg>
+        Back to dashboard
+      </button>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+        <!-- Left column: Invoice details -->
+        <div class="lg:col-span-2 space-y-6">
+
+          <!-- Client & Invoice info -->
+          <div class="bg-white rounded-2xl border border-surface-200 p-5 sm:p-6">
+            <h3 class="text-sm font-semibold text-ink-700 mb-4">Invoice Details</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-medium text-ink-500 mb-1.5">Invoice Number</label>
+                <input id="inv-number" type="text" placeholder="INV-001" class="w-full text-sm bg-surface-50 border border-surface-200 rounded-xl px-3.5 py-2.5 font-mono">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-ink-500 mb-1.5">Date</label>
+                <input id="inv-date" type="date" class="w-full text-sm bg-surface-50 border border-surface-200 rounded-xl px-3.5 py-2.5">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-ink-500 mb-1.5">Client Name</label>
+                <input id="inv-client" type="text" placeholder="Acme Corp" class="w-full text-sm bg-surface-50 border border-surface-200 rounded-xl px-3.5 py-2.5">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-ink-500 mb-1.5">Client Email</label>
+                <input id="inv-email" type="email" placeholder="client@example.com" class="w-full text-sm bg-surface-50 border border-surface-200 rounded-xl px-3.5 py-2.5">
+              </div>
+            </div>
+          </div>
+
+          <!-- Line items -->
+          <div class="bg-white rounded-2xl border border-surface-200 p-5 sm:p-6">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="text-sm font-semibold text-ink-700">Line Items</h3>
+              <button onclick="addLineItem()" class="text-xs font-medium text-accent hover:text-accent-hover transition-colors flex items-center gap-1">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+                </svg>
+                Add Item
+              </button>
+            </div>
+
+            <!-- Table header -->
+            <div class="hidden sm:grid grid-cols-12 gap-3 text-xs font-medium text-ink-400 uppercase tracking-wider mb-3 px-1">
+              <div class="col-span-5">Description</div>
+              <div class="col-span-2 text-center">Qty</div>
+              <div class="col-span-2 text-center">Price</div>
+              <div class="col-span-2 text-right">Amount</div>
+              <div class="col-span-1"></div>
+            </div>
+
+            <div id="line-items" class="space-y-3">
+              <!-- Rendered by JS -->
+            </div>
+
+            <!-- Totals -->
+            <div class="mt-6 pt-4 border-t border-surface-100">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-sm text-ink-500">Subtotal</span>
+                <span id="subtotal" class="text-sm font-medium text-ink-700 font-mono">$0.00</span>
+              </div>
+              <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm text-ink-500">Tax</span>
+                  <input id="tax-rate" type="number" min="0" max="100" value="0" oninput="recalculate()" class="w-16 text-xs text-center bg-surface-50 border border-surface-200 rounded-lg px-2 py-1 font-mono">
+                  <span class="text-xs text-ink-400">%</span>
+                </div>
+                <span id="tax-amount" class="text-sm font-medium text-ink-700 font-mono">$0.00</span>
+              </div>
+              <div class="flex items-center justify-between pt-3 border-t border-surface-200">
+                <span class="text-base font-semibold text-ink-900">Total</span>
+                <span id="total-amount" class="text-xl font-bold text-ink-900 font-mono">$0.00</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Notes -->
+          <div class="bg-white rounded-2xl border border-surface-200 p-5 sm:p-6">
+            <h3 class="text-sm font-semibold text-ink-700 mb-3">Notes</h3>
+            <textarea id="inv-notes" rows="3" placeholder="Payment terms, thank you message, etc." class="w-full text-sm bg-surface-50 border border-surface-200 rounded-xl px-3.5 py-2.5 resize-none placeholder:text-ink-400"></textarea>
+          </div>
+        </div>
+
+        <!-- Right column: Actions & Preview -->
+        <div class="space-y-6">
+
+          <!-- Status -->
+          <div class="bg-white rounded-2xl border border-surface-200 p-5">
+            <h3 class="text-sm font-semibold text-ink-700 mb-3">Status</h3>
+            <select id="inv-status" class="w-full text-sm bg-surface-50 border border-surface-200 rounded-xl px-3.5 py-2.5">
+              <option value="draft">Draft</option>
+              <option value="sent">Sent</option>
+              <option value="paid">Paid</option>
+            </select>
+          </div>
+
+          <!-- Actions -->
+          <div class="bg-white rounded-2xl border border-surface-200 p-5 space-y-3">
+            <h3 class="text-sm font-semibold text-ink-700 mb-3">Actions</h3>
+            <button onclick="saveInvoice()" class="w-full flex items-center justify-center gap-2 bg-accent hover:bg-accent-hover text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-colors shadow-sm shadow-accent/20">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+              </svg>
+              Save Invoice
+            </button>
+            <button onclick="generatePDF()" class="w-full flex items-center justify-center gap-2 bg-ink-900 hover:bg-ink-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-colors">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+              </svg>
+              Download PDF
+            </button>
+            <button onclick="sendEmail()" class="w-full flex items-center justify-center gap-2 bg-white border border-surface-200 hover:bg-surface-50 text-ink-700 text-sm font-medium px-4 py-2.5 rounded-xl transition-colors">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+              </svg>
+              Send via Email
+            </button>
+            <button id="btn-delete" onclick="deleteInvoice()" class="hidden w-full flex items-center justify-center gap-2 bg-white border border-red-200 hover:bg-red-50 text-danger text-sm font-medium px-4 py-2.5 rounded-xl transition-colors">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+              </svg>
+              Delete Invoice
+            </button>
+          </div>
+
+          <!-- Live preview card -->
+          <div class="bg-white rounded-2xl border border-surface-200 p-5">
+            <h3 class="text-sm font-semibold text-ink-700 mb-3">Preview</h3>
+            <div id="preview-card" class="bg-surface-50 rounded-xl p-4 text-xs space-y-2">
+              <div class="flex justify-between">
+                <span class="font-semibold text-ink-900" id="preview-number">INV-001</span>
+                <span class="text-ink-400" id="preview-date">-</span>
+              </div>
+              <div class="text-ink-500" id="preview-client">No client</div>
+              <div class="pt-2 border-t border-surface-200 flex justify-between">
+                <span class="text-ink-500"><span id="preview-items">0</span> items</span>
+                <span class="font-bold text-ink-900 font-mono" id="preview-total">$0.00</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
